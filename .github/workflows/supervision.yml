@@ -1,0 +1,62 @@
+# SUPERVISION EXTERNE — une ronde par heure. Dépôt PUBLIC : le journal est lisible de tous.
+# ═══════════════════════════════════════════════════════════════════════════════════════
+#
+# Rien n'est écrit ici : ni cible, ni adresse, ni jeton. Ils viennent de SECRETS (environnement « supervision », limité à `main`) :
+#   SUPERVISION_API_URL  SUPERVISION_JETON  SUPERVISION_CIBLES (facultatif).
+#
+# Le journal n'affiche qu'un état global. La sortie du script est jetée (> /dev/null 2>&1) : c'est CE fichier qui écrit
+# « Ronde faite. » ou « Envoi échoué. » selon le code de sortie, pour qu'aucune régression du script ne puisse rien imprimer.
+# GitHub masque la valeur d'un secret, pas ce qu'on en tire (un hôte extrait d'une liste) : on n'en tire rien d'affichable.
+#
+# Pas de set -x, pas d'artefact, pas de cache, pas de résumé d'exécution, pas de fichier de résultat : les résultats partent
+# vers l'API par une requête authentifiée, et nulle part ailleurs.
+#
+# Après 60 jours sans activité du dépôt, GitHub désactive les workflows planifiés (courriel) : onglet Actions → « Enable workflow ».
+name: Supervision externe
+
+on:
+  schedule:
+    # Toutes les 60 minutes, à la minute 23 : jamais pile à l'heure, où GitHub retarde le plus les exécutions.
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: supervision-externe
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ronde:
+    name: Ronde
+    runs-on: ubuntu-latest
+    environment: supervision
+    # Une ronde normale dure moins d'une minute. Au-delà de 5, quelque chose est coincé : on s'arrête.
+    timeout-minutes: 5
+    steps:
+      # Les actions sont épinglées par SHA de commit (un tag peut être déplacé).
+      - name: Récupérer le dépôt
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Installer Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Ronde de supervision
+        env:
+          NODE_NO_WARNINGS: '1'
+          SUPERVISION_API_URL: ${{ secrets.SUPERVISION_API_URL }}
+          SUPERVISION_JETON: ${{ secrets.SUPERVISION_JETON }}
+          SUPERVISION_CIBLES: ${{ secrets.SUPERVISION_CIBLES }}
+        run: |
+          if node scripts/ronde.mjs > /dev/null 2>&1; then
+            echo "Ronde faite."
+          else
+            echo "Envoi échoué."
+            exit 1
+          fi
